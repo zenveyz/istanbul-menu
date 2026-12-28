@@ -7,6 +7,7 @@
   "engines": { "node": ">=20" },
   "scripts": {
     "start": "node server.js",
+    "open": "node server.js --open",
     "wifi": "node server.js --host 0.0.0.0",
     "test": "node --test"
   }

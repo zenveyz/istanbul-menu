@@ -1,13 +1,17 @@
+/* Цвета ниже: вид по умолчанию. Цвет ресторана заменяет их, см. look.js */
 :root {
-  --ink: #17203a; --mute: #5c6680; --line: #dde3ee; --blue: #1a3a8f; --blue-soft: #edf1fa; --red: #b5301f;
-  --night: #12264f; --night-2: #1d3768; --ground: #081430; --night-line: #2c3e69; --night-mute: #aebbd8;
-  --gold: #f3dfa8; --moon: #f6f3ea;
-  --r: 16px; --r-small: 12px; --r-window: 24px; /* скругления: кнопки, поля, окна */
+  --ink: #262933; --mute: #5f6573; --line: #e8e4dd; --red: #b04632; --good: #2f6e50; --note: #fbf1d9;
+  --main: #2d5289; --main-dark: #294876; --main-soft: #e8eaec; --paper: #f7f6f4; --edge: #b6bbc0; --night: #233554; --night-2: #274169; --ground: #182233; --night-mute: #ccd2da;
+  --night-line: rgb(255 255 255 / .32); --card: #fff;
+  --ornament: none; --cover: none; --shade: transparent; --shade-2: transparent;
+  --gold: #f1dfae; --moon: #f7f4ec;
+  --r: 16px; --r-small: 12px; --r-card: 20px; --r-window: 24px; /* скругления: кнопки, поля, карточки, окна */
   --display: Forum, Georgia, serif; --ease: cubic-bezier(.16, .8, .24, 1);
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; }
-body { margin: 0; background: #fff; color: var(--ink); font: 400 16px/1.45 "Golos Text", system-ui, sans-serif; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 16px/1.5 "Golos Text", system-ui, sans-serif; }
 h1, h2, h3, p { margin: 0; }
 h1, h2, h3 { font-family: var(--display); font-weight: 400; text-wrap: balance; }
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -15,18 +19,19 @@ button { cursor: pointer; background: none; border: 0; padding: 0; touch-action:
 button:disabled { cursor: default; opacity: .55; }
 img, svg { display: block; }
 s { text-decoration-thickness: 1px; }
-:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--main); outline-offset: 2px; }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ic { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-.skyline { background: url(img/skyline.svg) repeat-x center bottom / auto 100%; pointer-events: none; clip-path: inset(1px 0 0); }
+.skyline { display: var(--ornament); background: var(--ground); -webkit-mask: url(img/skyline.svg) repeat-x center bottom / auto 100%; mask: url(img/skyline.svg) repeat-x center bottom / auto 100%; pointer-events: none; clip-path: inset(1px 0 0); }
+.tulip { display: var(--ornament); }
 
-.btn { min-height: 54px; padding: 0 22px; border-radius: var(--r); background: var(--blue); color: #fff; font-size: 17px; font-weight: 500; display: flex; align-items: center; justify-content: center; gap: 12px; transition: background .2s, transform .1s; }
-.btn:hover:not(:disabled) { background: #142e75; }
+.btn { min-height: 54px; padding: 0 22px; border-radius: var(--r); background: var(--main); color: #fff; font-size: 17px; font-weight: 500; display: flex; align-items: center; justify-content: center; gap: 12px; transition: background .2s, transform .1s; }
+.btn:hover:not(:disabled) { background: var(--main-dark); }
 .btn:active:not(:disabled) { transform: scale(.985); }
 .btn.light { background: var(--moon); color: var(--ground); }
 .btn.light:hover:not(:disabled) { background: #fff; }
-.btn.ghost { background: none; border: 1px solid currentColor; color: var(--blue); }
-.btn.ghost:hover:not(:disabled) { background: var(--blue-soft); }
+.btn.ghost { background: none; border: 1px solid currentColor; color: var(--main); }
+.btn.ghost:hover:not(:disabled) { background: var(--main-soft); }
 
 /* Фаза луны показывает, на каком этапе заказ: месяц, половина, полная. */
 .moon-ph .shade { transition: transform 1.4s var(--ease); transform: translateX(-20px); }

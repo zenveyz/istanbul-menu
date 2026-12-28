@@ -17,14 +17,14 @@ function openStorage() {
 }
 
 let ready = null;
-const backend = () => (ready ??= realFetch('seed/menu.json').then((r) => r.json()).then((seed) => createBackend(openStorage(), seed)).catch((e) => { ready = null; throw e; }));
+const backend = () => (ready ??= realFetch('seed/menu.json').then((r) => r.json()).then((seed) => createBackend(openStorage(), seed, { history: true })).catch((e) => { ready = null; throw e; }));
 
 window.fetch = async (url, init = {}) => {
-  if (!String(url).startsWith('/api/')) return realFetch(url, init);
-  if (url === '/api/admin/logout') { // входа по паролю в демо нет, поэтому «Выйти» ведёт в меню
+  if (url === '../../api/logout') { // входа по паролю в демо нет, поэтому «Выйти» ведёт в меню
     location.href = 'index.html?table=7';
     return new Promise(() => {});
   }
+  if (!String(url).startsWith('api/')) return realFetch(url, init);
   const call = await backend();
   const body = init.body instanceof Blob ? new Uint8Array(await init.body.arrayBuffer()) : init.body && JSON.parse(init.body);
   const res = call(init.method ?? 'GET', url, body);
@@ -40,7 +40,7 @@ window.EventSource = class {
     this.listener = async (e) => {
       if (e.key !== ORDERS_KEY) return;
       const call = await backend();
-      const orders = ids ? ids.map((id) => call('GET', `/api/orders/${id}`)).filter((r) => r.status === 200).map((r) => r.body) : call('GET', '/api/admin/orders').body.orders;
+      const orders = ids ? ids.map((id) => call('GET', `api/orders/${id}`)).filter((r) => r.status === 200).map((r) => r.body) : call('GET', 'api/admin/orders').body.orders;
       for (const order of orders) this.onmessage?.({ data: JSON.stringify(order) });
     };
     addEventListener('storage', this.listener);
@@ -51,7 +51,16 @@ window.EventSource = class {
 
 const note = document.createElement('p');
 note.style.cssText = 'margin: 40px auto 24px; padding: 0 24px; max-width: 480px; text-align: center; font-size: 15px; color: var(--mute)';
-note.innerHTML = isAdmin
-  ? 'Демо. Здесь видны только заказы, сделанные в этом же браузере. <a href="index.html?table=7" target="_blank">Открыть меню</a>'
-  : 'Демо. Деньги не списываются, заказ не попадёт в ресторан. <a href="admin.html" target="_blank">Открыть админку</a>';
+const NOTES = {
+  ru: ['Демо. Деньги не списываются, заказ не попадёт в ресторан.', 'Открыть админку'],
+  uz: ['Demo. Pul yechilmaydi, buyurtma restoranga bormaydi.', 'Admin sahifasini ochish'],
+  en: ['Demo. No money is charged and the order does not reach a restaurant.', 'Open the admin page'],
+};
+function paintNote() {
+  if (isAdmin) return void (note.innerHTML = 'Демо. Здесь видны только заказы, сделанные в этом же браузере. <a href="index.html?table=7" target="_blank">Открыть меню</a>');
+  const [text, link] = NOTES[document.documentElement.lang] ?? NOTES.ru;
+  note.innerHTML = `${text} <a href="admin.html" target="_blank">${link}</a>`;
+}
+paintNote();
+new MutationObserver(paintNote).observe(document.documentElement, { attributeFilter: ['lang'] }); // гость сменил язык
 document.querySelector(isAdmin ? '#app' : '#list').after(note);
