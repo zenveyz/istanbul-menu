@@ -6,7 +6,7 @@
 .login .moon-ph { color: var(--gold); margin-bottom: 10px; }
 .login h1 { font-size: 38px; line-height: 42px; margin-bottom: 8px; }
 .login label { font-size: 15px; color: var(--night-mute); display: grid; gap: 6px; }
-.login input { height: 54px; padding: 0 16px; border: 1px solid #6277ab; border-radius: 4px; background: rgb(8 20 48 / .45); color: #fff; font-size: 18px; }
+.login input { height: 54px; padding: 0 16px; border: 1px solid #6277ab; border-radius: var(--r); background: rgb(8 20 48 / .45); color: #fff; font-size: 18px; }
 .login .error { color: #ffb9ab; font-size: 15px; }
 .login .skyline { height: 120px; }
 .login::after { content: ""; height: 40px; background: var(--ground); margin-top: -1px; }
@@ -57,7 +57,7 @@
 /* ---------- меню ---------- */
 .menu-head { display: flex; align-items: end; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
 .f { display: grid; gap: 6px; font-size: 14px; color: var(--mute); }
-.f input, .f textarea, .f select { width: 100%; min-height: 46px; padding: 10px 12px; border: 1px solid #b9c5df; border-radius: 4px; background: #fff; color: var(--ink); font-size: 16px; }
+.f input, .f textarea, .f select { width: 100%; min-height: 46px; padding: 10px 14px; border: 1px solid #b9c5df; border-radius: var(--r-small); background: #fff; color: var(--ink); font-size: 16px; }
 .f textarea { min-height: 96px; resize: vertical; }
 .menu-head .f input { width: min(320px, 74vw); }
 .cat { margin-top: 34px; }
@@ -70,7 +70,7 @@
 .item .cost s { display: block; color: var(--mute); font-weight: 400; font-size: 14px; }
 .item .cost.sale { color: var(--red); }
 .percent { display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--mute); }
-.percent input { width: 60px; height: 42px; border: 1px solid #b9c5df; border-radius: 4px; text-align: center; background: #fff; color: var(--ink); }
+.percent input { width: 60px; height: 42px; border: 1px solid #b9c5df; border-radius: var(--r-small); text-align: center; background: #fff; color: var(--ink); }
 .switch { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 15px; cursor: pointer; }
 .switch input { appearance: none; flex: none; width: 42px; height: 24px; margin: 0; border-radius: 12px; background: #aab4c9; position: relative; transition: background .2s; cursor: pointer; }
 .switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .2s; }
@@ -80,7 +80,7 @@
 .edit:hover { background: var(--blue-soft); }
 
 /* ---------- окно блюда ---------- */
-.editor { width: min(560px, 100vw); max-width: 100vw; max-height: 100dvh; padding: 0; border: 0; border-radius: 8px; color: var(--ink); }
+.editor { width: min(560px, 100vw); max-width: 100vw; max-height: 100dvh; padding: 0; border: 0; border-radius: var(--r-window); color: var(--ink); }
 .editor::backdrop { background: rgb(8 20 48 / .6); }
 .editor form { padding: 24px 28px 28px; display: grid; gap: 16px; }
 .editor header { display: flex; align-items: center; justify-content: space-between; }
@@ -88,7 +88,7 @@
 .editor .photo { display: flex; align-items: center; gap: 18px; }
 .editor .photo img { width: 92px; height: 92px; border-radius: 50%; object-fit: cover; }
 .editor .photo input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-.editor .photo label { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border: 1px solid var(--blue); border-radius: 4px; color: var(--blue); cursor: pointer; }
+.editor .photo label { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border: 1px solid var(--blue); border-radius: var(--r-small); color: var(--blue); cursor: pointer; }
 .editor .photo label:hover { background: var(--blue-soft); }
 .editor .photo label:has(:focus-visible) { outline: 2px solid var(--blue); outline-offset: 2px; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
