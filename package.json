@@ -1,0 +1,13 @@
+{
+  "name": "istanbul-menu",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Меню ресторана с заказом, оплатой и админкой",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.js",
+    "wifi": "node server.js --host 0.0.0.0",
+    "test": "node --test"
+  }
+}
