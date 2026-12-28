@@ -1,4 +1,4 @@
-import { $, esc, num, sum, icon, moon, tulip, api, toast } from './ui.js';
+import { $, esc, num, sum, icon, moon, tulip, api, toast, hideToast } from './ui.js';
 
 const PHASE = {
   new: ['Заказ принят', 'Передали на кухню. Скоро начнём готовить.'],
@@ -30,7 +30,7 @@ function readTable() {
 }
 
 const dish = (id) => menu.dishes.find((d) => d.id === id);
-const cartLines = () => Object.entries(cart).map(([id, qty]) => ({ dish: dish(id), qty }));
+const cartLines = () => menu.dishes.filter((d) => cart[d.id]).map((d) => ({ dish: d, qty: cart[d.id] }));
 const cartTotal = () => cartLines().reduce((s, l) => s + l.dish.finalPrice * l.qty, 0);
 const openOrders = () => [...tracked.values()].filter((o) => o.status !== 'done');
 const cartCount = () => Object.values(cart).reduce((s, q) => s + q, 0);
@@ -114,7 +114,7 @@ function renderBar() {
   const n = cartCount();
   const open = openOrders();
   $('#bar').innerHTML = `${open.length ? `<div class="tracks">${open.map((o) => `<button type="button" class="track" data-act="track" data-id="${esc(o.id)}">${moon(o.status, 24)}<span>${open.length > 1 ? '' : 'Заказ '}№ ${o.number}: ${PHASE[o.status][0].toLowerCase().replace('заказ ', '')}</span></button>`).join('')}</div>` : ''}
-${n ? `<button type="button" class="btn" data-act="cart"><span>Заказ, ${n} шт.</span><span>${sum(cartTotal())}</span></button>` : ''}`;
+${n ? `<button type="button" class="btn" data-act="cart"><span class="bag">${icon('basket')}Корзина, ${n} шт.</span><span>${sum(cartTotal())}</span></button>` : ''}`;
 }
 
 // ---------- окна ----------
@@ -140,15 +140,19 @@ async function hideSheet(el) {
 }
 
 function closeSheet(el) {
-  if (history.state?.sheet === el.id) history.back(); // закроет обработчик popstate
+  if (history.state?.sheet === el.id) history.go(history.state.step ? -2 : -1); // закроет обработчик popstate
   else hideSheet(el);
 }
 
 addEventListener('popstate', () => {
-  for (const el of document.querySelectorAll('dialog[open]')) if (el.id !== history.state?.sheet) hideSheet(el);
+  const { sheet, step } = history.state ?? {};
+  for (const el of document.querySelectorAll('dialog[open]')) if (el.id !== sheet) hideSheet(el);
+  if (!sheet) return;
+  if (!$(`#${sheet}`).open) return history.back(); // это окно уже закрыто, шаг в истории лишний
+  if (sheet === 'cart') { if (step) renderCheckout('', 'next'); else renderCart('back'); }
 });
 document.querySelectorAll('dialog').forEach((el) => {
-  el.addEventListener('cancel', (e) => { e.preventDefault(); if (!busy) closeSheet(el); });
+  el.addEventListener('cancel', (e) => { e.preventDefault(); if (!busy) { if (history.state?.step) history.back(); else closeSheet(el); } });
   el.addEventListener('click', (e) => { if (e.target === el && !busy) closeSheet(el); });
 });
 
@@ -178,43 +182,99 @@ function renderBuy(d) {
 }
 
 // ---------- корзина ----------
+// Два шага в одном окне: корзина, потом оплата. «Назад» на телефоне возвращает на шаг раньше.
 
-function renderCart(error = '') {
+let notice = ''; // что изменилось в заказе, пока гость его оформлял
+
+/** direction: 'next' или 'back', если это переход между шагами, а не обновление того же шага. */
+function paintStage(html, direction = '') {
+  const active = document.activeElement?.closest('#stage [data-act]')?.dataset;
+  const top = $('#stage .scroll')?.scrollTop ?? 0;
+  $('#stage').className = direction;
+  $('#stage').innerHTML = html;
+  if (direction) return;
+  if ($('#stage .scroll')) $('#stage .scroll').scrollTop = top;
+  if (active) [...document.querySelectorAll('#stage [data-act]')].find((b) => b.dataset.act === active.act && b.dataset.id === active.id)?.focus();
+}
+
+const stageHead = (title, back) => `<div class="cart-head"><button type="button" class="round" data-act="back" aria-label="${back}">${icon('back')}</button><div><h2 id="cart-title">${title}</h2>${table.fixed ? `<p>Стол ${table.number}</p>` : ''}</div>${tulip()}</div>`;
+const problem = (text) => (text ? `<p class="error" role="alert">${esc(text)}</p>` : '');
+
+function totals() {
+  const saved = cartLines().reduce((s, l) => s + (l.dish.price - l.dish.finalPrice) * l.qty, 0);
+  return `<div class="total"><span>Итого</span><b aria-live="polite">${sum(cartTotal())}</b></div>${saved ? `<p class="saved">Скидка ${num(saved)} уже учтена</p>` : ''}`;
+}
+
+const cartLine = ({ dish: d, qty }) => `<div class="line">${photo(d)}<div class="line-name"><h3>${esc(d.name)}</h3>${qty > 1 ? `<p>${sum(d.finalPrice)} за порцию</p>` : ''}</div>
+<button type="button" class="round drop-line" data-act="remove" data-id="${esc(d.id)}" aria-label="Убрать из корзины: ${esc(d.name)}">${icon('close')}</button>${counter(d)}${price(d, qty)}</div>`;
+
+function renderCart(direction) {
   const lines = cartLines();
-  const saved = lines.reduce((s, l) => s + (l.dish.price - l.dish.finalPrice) * l.qty, 0);
-  const top = $('#cart .scroll')?.scrollTop ?? 0;
-  $('#cart').innerHTML = `<div class="cart-head"><button type="button" class="round" data-act="close" aria-label="Назад в меню">${icon('back')}</button><div><h2 id="cart-title">Твой заказ</h2>${table.fixed ? `<p>Стол ${table.number}</p>` : ''}</div>${tulip()}</div>
-${lines.length ? `<div class="scroll">${lines.map((l) => `<div class="line">${photo(l.dish)}<div><h3>${esc(l.dish.name)}</h3>${price(l.dish, l.qty)}</div>${counter(l.dish)}</div>`).join('')}
-<div class="total"><span>Итого</span><b>${sum(cartTotal())}</b></div>${saved ? `<p class="saved">Скидка ${num(saved)} уже учтена</p>` : ''}
+  paintStage(`${stageHead('Корзина', 'Назад в меню')}
+${lines.length ? `<div class="scroll">${lines.map(cartLine).join('')}
+<div class="cart-links"><button type="button" class="link" data-act="back">Добавить ещё</button><button type="button" class="link" data-act="clear">Очистить</button></div></div>
+<div class="foot">${problem(notice)}${totals()}<button type="button" class="btn" data-act="next">Продолжить</button></div>`
+    : `<div class="scroll empty">${problem(notice)}<p>Здесь пока пусто.<br>Выбери что-нибудь в меню.</p></div><div class="foot"><button type="button" class="btn" data-act="back">Открыть меню</button></div>`}`, direction);
+  notice = '';
+}
+
+/** Убирает блюда из корзины и даёт несколько секунд, чтобы передумать. */
+function takeOut(ids, message) {
+  const before = ids.map((id) => [id, cart[id]]);
+  const apply = (list) => { for (const [id, qty] of list) setQty(id, qty); if ($('#cart').open) renderCart(); };
+  apply(ids.map((id) => [id, 0]));
+  toast(message, { label: 'Вернуть', run: () => apply(before) });
+}
+
+function changeQty(id, step) {
+  const qty = (cart[id] ?? 0) + step;
+  if (!$('#cart').open) return setQty(id, qty);
+  if (qty < 1) return takeOut([id], `Убрали: ${dish(id).name}`);
+  setQty(id, qty);
+  renderCart();
+}
+
+// ---------- оплата ----------
+
+function toCheckout() {
+  hideToast();
+  history.pushState({ sheet: 'cart', step: 'pay' }, '');
+  renderCheckout('', 'next');
+}
+
+function renderCheckout(error = '', direction = '') {
+  if (!cartCount()) return renderCart(direction);
+  paintStage(`${stageHead('Оплата', 'Назад в корзину')}
+<div class="scroll"><section class="bill"><div class="bill-head"><h3>Твой заказ</h3><button type="button" class="link" data-act="back">Изменить</button></div>
+<ul>${cartLines().map((l) => `<li><b>${l.qty} ×</b><span>${esc(l.dish.name)}</span><span>${num(l.dish.finalPrice * l.qty)}</span></li>`).join('')}</ul></section>
 ${table.fixed ? '' : `<label class="field"><span>Номер твоего стола</span><input id="table" type="number" inputmode="numeric" min="1" max="999" value="${table.number ?? ''}"></label>`}
 <fieldset class="pay"><legend>Чем оплатить</legend>${Object.entries(menu.methods).map(([id, name]) => `<label><input type="radio" name="method" value="${id}"${id === method ? ' checked' : ''}><span>${esc(name)}</span></label>`).join('')}</fieldset></div>
-<div class="foot">${error ? `<p class="error" role="alert">${esc(error)}</p>` : ''}<button type="button" class="btn" data-act="checkout">Оплатить ${sum(cartTotal())}</button></div>`
-    : '<p class="empty">Здесь пока пусто.<br>Выбери что-нибудь в меню.</p>'}`;
-  const scroll = $('#cart .scroll');
-  if (scroll) scroll.scrollTop = top;
+<div class="foot">${problem(error)}${totals()}<button type="button" class="btn" data-act="checkout">Оплатить ${sum(cartTotal())}</button></div>`, direction);
 }
 
 async function checkout(button) {
   if (!table.number) {
-    renderCart('Напиши номер стола, чтобы мы знали, куда нести');
+    renderCheckout('Напиши номер стола, чтобы мы знали, куда нести');
     $('#table').focus();
     return;
   }
   busy = true;
   button.disabled = true;
+  const here = () => $('#cart').open && history.state?.step === 'pay'; // гость мог уйти назад, пока ждали ответ
   try {
     const order = await api('POST', '/api/orders', { table: table.number, method, expectedTotal: cartTotal(), items: cartLines().map((l) => ({ id: l.dish.id, qty: l.qty })) });
-    renderPayment(order);
+    if (here()) renderPayment(order);
   } catch (e) {
     if (e.menuChanged) await loadMenu().catch(() => {});
-    renderCart(e.message);
+    if (!here()) return;
+    if (e.menuChanged) { notice = e.message; history.back(); } else renderCheckout(e.message);
   } finally { busy = false; }
 }
 
 // Пока нет договора с Payme и Click, деньги не списываются: гость просто подтверждает оплату.
 function renderPayment(order) {
-  $('#cart').innerHTML = `<div class="night"><div class="night-body"><span class="tag">Тестовый режим</span><h2 id="cart-title">${esc(order.method)}</h2><div class="big">${sum(order.total)}</div><p>Деньги не спишутся. Когда подключим платёжную систему, здесь откроется её страница оплаты.</p></div>
-<div class="skyline"></div><div class="night-foot"><p class="error" id="pay-error" role="alert" hidden></p><button type="button" class="btn light" data-act="pay" data-id="${esc(order.id)}">Оплатить, тест</button><button type="button" class="btn ghost" data-act="back-to-cart">Вернуться к заказу</button></div></div>`;
+  paintStage(`<div class="night"><div class="night-body"><span class="tag">Тестовый режим</span><h2 id="cart-title">${esc(order.method)}</h2><div class="big">${sum(order.total)}</div><p>Деньги не спишутся. Когда подключим платёжную систему, здесь откроется её страница оплаты.</p></div>
+<div class="skyline"></div><div class="night-foot"><p class="error" id="pay-error" role="alert" hidden></p><button type="button" class="btn light" data-act="pay" data-id="${esc(order.id)}">Оплатить, тест</button><button type="button" class="btn ghost" data-act="other-method">Выбрать другой способ</button></div></div>`, 'next');
   $('[data-act="pay"]').focus();
 }
 
@@ -289,13 +349,17 @@ function paintStatus() {
 const actions = {
   open: (b) => openDish(b.dataset.id),
   close: (b) => closeSheet(b.closest('dialog')),
-  add: (b) => { setQty(b.dataset.id, (cart[b.dataset.id] ?? 0) + 1); if ($('#cart').open) renderCart(); },
-  less: (b) => { setQty(b.dataset.id, (cart[b.dataset.id] ?? 0) - 1); if ($('#cart').open) renderCart(); },
+  back: () => history.back(),
+  add: (b) => changeQty(b.dataset.id, 1),
+  less: (b) => changeQty(b.dataset.id, -1),
+  remove: (b) => takeOut([b.dataset.id], `Убрали: ${dish(b.dataset.id).name}`),
+  clear: () => takeOut(Object.keys(cart), 'Корзина пуста'),
   'dish-more': () => { dishQty = Math.min(50, dishQty + 1); renderBuy(dish($('#buy').dataset.id)); },
   'dish-less': () => { dishQty = Math.max(1, dishQty - 1); renderBuy(dish($('#buy').dataset.id)); },
   'dish-add': (b) => { setQty(b.dataset.id, (cart[b.dataset.id] ?? 0) + dishQty); closeSheet($('#dish')); },
   cart: () => { renderCart(); openSheet($('#cart')); },
-  'back-to-cart': () => renderCart(),
+  next: toCheckout,
+  'other-method': () => renderCheckout('', 'back'),
   checkout, pay,
   tab: openTab,
   track: (b) => openStatus(b.dataset.id),

@@ -9,6 +9,7 @@ const ICONS = {
   plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', close: 'M6 6l12 12M18 6L6 18', back: 'M15 5l-7 7 7 7',
   check: 'M5 12.5l4.5 4.5L19 7.5', sound: 'M4 10v4h4l5 4V6L8 10zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11',
   mute: 'M4 10v4h4l5 4V6L8 10zM17 10l4 4M21 10l-4 4', edit: 'M4 20l1-4L16 5l3 3L8 19z',
+  basket: 'M3.5 10h17l-1.8 9.5H5.3zM8 10l3-6M16 10l-3-6',
 };
 export const icon = (name) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
 
@@ -38,9 +39,10 @@ export async function api(method, url, body) {
 }
 
 let toastTimer;
+let toastBox; // держим сам элемент: окно, в котором он лежал, могли перерисовать
 /** Короткое сообщение внизу. Над открытым окном его видно, только если оно лежит внутри этого окна. */
 export function toast(message, action) {
-  const box = $('#toast');
+  const box = (toastBox ??= $('#toast'));
   ([...document.querySelectorAll('dialog[open]')].at(-1) ?? document.body).append(box);
   box.innerHTML = `<span>${esc(message)}</span>${action ? `<button type="button">${esc(action.label)}</button>` : ''}`;
   if (action) $('button', box).onclick = () => { box.classList.remove('show'); action.run(); };
@@ -49,3 +51,4 @@ export function toast(message, action) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => box.classList.remove('show'), action ? 6000 : 3500);
 }
+export const hideToast = () => toastBox?.classList.remove('show');
