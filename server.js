@@ -5,7 +5,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { Store, HttpError, METHODS } from './lib/store.js';
+import { Store, HttpError, METHODS, guestView, adminView } from './lib/store.js';
+import { fileDisk } from './lib/files.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -18,7 +19,8 @@ const SECURITY = {
 };
 
 export function createApp({ dataDir }) {
-  const store = new Store(dataDir, path.join(ROOT, 'seed', 'menu.json'));
+  const disk = fileDisk(dataDir);
+  const store = new Store(disk, () => JSON.parse(fs.readFileSync(path.join(ROOT, 'seed', 'menu.json'), 'utf8')));
   const sessions = new Map(); // токен → когда истекает
   const failures = new Map(); // ip → { count, until }
   const adminStreams = new Set();
@@ -69,8 +71,6 @@ export function createApp({ dataDir }) {
   }
   const push = (set, data) => { for (const res of set ?? []) res.write(`data: ${JSON.stringify(data)}\n\n`); };
 
-  const guestView = (o) => ({ id: o.id, number: o.number, table: o.table, items: o.items, total: o.total, saved: o.saved, status: o.status, method: METHODS[o.method], test: o.test });
-  const adminView = (o) => ({ ...guestView(o), createdAt: o.createdAt, paidAt: o.paidAt, doneAt: o.doneAt });
   function announce(order) {
     push(adminStreams, adminView(order));
     push(orderStreams.get(order.id), guestView(order));
@@ -158,7 +158,7 @@ export function createApp({ dataDir }) {
       if (url.pathname.startsWith('/api/')) return await api(req, res, url);
       if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Метод не поддерживается');
       const p = decodeURIComponent(url.pathname);
-      if (p.startsWith('/photos/')) return file(req, res, store.photoDir, p.slice(8), 'public, max-age=31536000, immutable');
+      if (p.startsWith('/photos/')) return file(req, res, disk.photoDir, p.slice(8), 'public, max-age=31536000, immutable');
       const page = { '/': 'index.html', '/admin': 'admin.html' }[p];
       return file(req, res, PUBLIC, page ?? p.slice(1), p.startsWith('/img/') ? 'public, max-age=3600' : 'no-cache');
     } catch (e) {

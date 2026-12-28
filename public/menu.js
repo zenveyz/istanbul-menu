@@ -34,7 +34,7 @@ const cartLines = () => Object.entries(cart).map(([id, qty]) => ({ dish: dish(id
 const cartTotal = () => cartLines().reduce((s, l) => s + l.dish.finalPrice * l.qty, 0);
 const openOrders = () => [...tracked.values()].filter((o) => o.status !== 'done');
 const cartCount = () => Object.values(cart).reduce((s, q) => s + q, 0);
-const photo = (d) => `<img src="${esc(d.photo || '/img/plate.svg')}" alt="" loading="lazy">`;
+const photo = (d) => `<img src="${esc(d.photo || 'img/plate.svg')}" alt="" loading="lazy">`;
 const price = (d, k = 1) => `<span class="price${d.discount ? ' sale' : ''}">${sum(d.finalPrice * k)}${d.discount ? `<s><span class="hidden">было </span>${num(d.price * k)}</s>` : ''}</span>`;
 
 // ---------- меню ----------
@@ -158,7 +158,7 @@ function openDish(id) {
   const d = dish(id);
   dishQty = 1;
   $('#dish').innerHTML = `<div class="sky"><button type="button" class="round" data-act="close" aria-label="Закрыть">${icon('close')}</button>
-${d.discount ? `<span class="off">−${d.discount}%</span>` : ''}<img class="moonlike" src="${esc(d.photo || '/img/plate.svg')}" alt=""><div class="skyline"></div></div>
+${d.discount ? `<span class="off">−${d.discount}%</span>` : ''}<img class="moonlike" src="${esc(d.photo || 'img/plate.svg')}" alt=""><div class="skyline"></div></div>
 <div class="scroll"><div class="dish-head"><div><h2 id="dish-name">${esc(d.name)}</h2>${d.weight ? `<p>${esc(d.weight)}</p>` : ''}</div>${tulip('grow')}</div>
 <p class="about">${esc(d.description)}</p>${d.ingredients.length ? `<p class="made">Состав: ${esc(d.ingredients.join(', ').toLowerCase())}</p>` : ''}</div>
 <div class="foot" id="buy"></div>`;

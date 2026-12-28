@@ -202,7 +202,7 @@ async function loadMenu() {
   menu = await api('GET', '/api/menu');
 }
 
-const dishPhoto = (d) => esc(d?.photo || '/img/plate.svg');
+const dishPhoto = (d) => esc(d?.photo || 'img/plate.svg');
 
 function renderMenu() {
   if (!menu) {

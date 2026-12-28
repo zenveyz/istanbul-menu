@@ -17,7 +17,7 @@ s { text-decoration-thickness: 1px; }
 :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ic { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-.skyline { background: url(/img/skyline.svg) repeat-x center bottom / auto 100%; pointer-events: none; clip-path: inset(1px 0 0); }
+.skyline { background: url(img/skyline.svg) repeat-x center bottom / auto 100%; pointer-events: none; clip-path: inset(1px 0 0); }
 
 .btn { min-height: 54px; padding: 0 22px; border-radius: 4px; background: var(--blue); color: #fff; font-size: 17px; font-weight: 500; display: flex; align-items: center; justify-content: center; gap: 12px; transition: background .2s, transform .1s; }
 .btn:hover:not(:disabled) { background: #142e75; }
