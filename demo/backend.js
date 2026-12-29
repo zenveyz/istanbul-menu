@@ -1,6 +1,6 @@
 // Демо без сервера: правила те же, что в lib/store.js, но данные лежат в памяти браузера.
 import { sampleOrders } from './sample.js';
-import { Store, HttpError, METHODS, guestView, adminView } from '../lib/store.js';
+import { Store, HttpError, METHODS, guestView, adminView, guestBooking, adminBooking } from '../lib/store.js';
 
 export const ORDERS_KEY = 'demo-orders';
 export const SETTINGS = { ornament: 'istanbul', description: 'Кебабы, пиде, десерты и чай. Выбери блюда по фото, собери заказ и смотри, как он готовится.' };
@@ -20,7 +20,13 @@ const routes = [
   ['POST', /^orders$/, (s, body) => guestView(s.createOrder(body))],
   ['GET', /^orders\/([^/]+)$/, (s, _, id) => guestView(s.getOrder(id))],
   ['POST', /^orders\/([^/]+)\/pay$/, (s, _, id) => guestView(s.markPaid(id).order)],
-  ['GET', /^admin\/orders$/, (s) => ({ restaurant: s.config.restaurantName, look: s.look(), orders: s.adminOrders().map(adminView) })],
+  ['GET', /^booking$/, (s) => s.bookingDays()],
+  ['POST', /^bookings$/, (s, body) => guestBooking(s.book(body))],
+  ['GET', /^bookings\/([^/]+)$/, (s, _, id) => guestBooking(s.getBooking(id))],
+  ['POST', /^bookings\/([^/]+)\/cancel$/, (s, _, id) => guestBooking(s.cancelBooking(id))],
+  ['GET', /^admin\/bookings$/, (s) => ({ bookings: s.adminBookings().map(adminBooking) })],
+  ['POST', /^admin\/booking\/([^/]+)$/, (s, body, id) => adminBooking(s.setBooking(id, body.status))],
+  ['GET', /^admin\/orders$/, (s) => ({ restaurant: s.config.restaurantName, look: s.look(), booking: s.booking().booking, orders: s.adminOrders().map(adminView) })],
   ['GET', /^admin\/stats\?period=(\w+)&back=(\d+)$/, (s, _, period, back) => s.stats(period, Number(back))],
   ['POST', /^admin\/status\/([^/]+)$/, (s, body, id) => adminView(s.setStatus(id, body.status))],
   ['POST', /^admin\/paid\/([^/]+)$/, (s, body, id) => adminView(s.setPaid(id, body.paid))],

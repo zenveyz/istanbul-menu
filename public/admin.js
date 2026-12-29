@@ -1,5 +1,5 @@
 import { $, esc, num, sum, icon, moon, api, toast, repaint } from './ui.js';
-import { applyLook, iconUrl, readable, DEFAULT_COLOR, ORNAMENTS } from './look.js';
+import { applyLook, iconUrl, readable, DEFAULT_COLOR, ORNAMENTS, STYLES } from './look.js';
 import { dashHtml, wakeDash } from './dash.js';
 
 // Этапы заказа. Луна растёт вместе с готовностью: месяц, половина, полная.
@@ -10,8 +10,8 @@ const STEPS = [
 ];
 const SOUND_KEY = 'admin-sound';
 const BADGES = { '': 'Без метки', hit: 'Хит', spicy: 'Острое', meatless: 'Без мяса' };
-const VIEWS = { home: 'Дашборд', orders: 'Заказы', menu: 'Меню', look: 'Оформление' };
-const VIEW_ICONS = { home: 'home', orders: 'receipt', menu: 'book', look: 'brush' };
+const VIEWS = { home: 'Дашборд', orders: 'Заказы', book: 'Записи', menu: 'Меню', look: 'Оформление' };
+const VIEW_ICONS = { home: 'home', orders: 'receipt', book: 'calendar', menu: 'book', look: 'brush' };
 const VIEW_KEY = 'admin-view'; // планшет на кухне каждый раз открывает заказы, а не дашборд
 const COLORS = { '#2d5289': 'Синий', '#256a6b': 'Бирюзовый', '#3a6b4c': 'Зелёный', '#8f3f3f': 'Бордовый', '#8a5a33': 'Медный', '#6b4a80': 'Сливовый', '#424855': 'Графитовый' };
 const LANGS = { uz: 'По-узбекски', en: 'По-английски' };
@@ -25,6 +25,8 @@ let open = false; // сервер запущен без паролей
 let detail = null; // заказ, открытый в окне
 let orders = new Map();
 let menu = null;
+let booking = false; // включена ли запись на столик
+let bookings = new Map();
 let view = 'home';
 try { const last = localStorage.getItem(VIEW_KEY); if (Object.hasOwn(VIEWS, last)) view = last; } catch { /* без сохранения */ }
 let look = { color: DEFAULT_COLOR }; // вид ресторана
@@ -51,7 +53,7 @@ function showShell() {
   $('#app').innerHTML = `<div class="shell"><header class="phone-bar"><button type="button" class="round" data-act="drawer" aria-label="Разделы" aria-expanded="false" aria-controls="side">${icon('burger')}</button><p><b id="view-name"></b><span id="phone-name"></span></p><button type="button" class="new-orders" data-act="view" data-view="orders" hidden>Новых: <b class="waiting"></b></button></header>
 <div class="veil" data-act="drawer-close"></div>
 <aside class="side" id="side"><button type="button" class="round shut-side" data-act="drawer-close" aria-label="Закрыть">${icon('close')}</button><div class="who"><img id="mark" src="${esc(iconUrl(restaurant, look))}" alt=""><h1 id="name"></h1></div>
-<nav aria-label="Разделы">${Object.entries(VIEWS).map(([id, name]) => `<button type="button" data-act="view" data-view="${id}">${icon(VIEW_ICONS[id])}<span>${name}</span>${id === 'orders' ? '<b class="waiting" hidden></b>' : ''}</button>`).join('')}</nav>
+<nav aria-label="Разделы">${Object.entries(VIEWS).map(([id, name]) => `<button type="button" data-act="view" data-view="${id}">${icon(VIEW_ICONS[id])}<span>${name}</span>${id === 'orders' ? '<b class="waiting" hidden></b>' : id === 'book' ? '<b class="waiting-book" hidden></b>' : ''}</button>`).join('')}</nav>
 <div class="side-card">${icon('book')}<h2>Меню для гостей</h2><p>Посмотри, как его видят за столом.</p><a class="btn" href="./" target="_blank">Открыть${icon('next')}</a></div>
 <div class="tools"><button type="button" data-act="sound" id="sound"></button>${places ? `<a href="../../owner" aria-label="Все рестораны">${icon('grid')}<span>Все рестораны</span></a>` : ''}${open ? '' : `<button type="button" data-act="logout" aria-label="Выйти">${icon('exit')}<span>Выйти</span></button>`}</div></aside>
 <div class="main"><div class="offline" id="offline" role="alert" hidden>Нет связи с сервером, новые заказы пока не приходят. Подключаемся…</div>
@@ -64,11 +66,13 @@ function showShell() {
 
 function render() {
   if (!$('#page')) return;
+  if (view === 'book' && !booking) view = 'home';
+  $('.side [data-view="book"]').hidden = !booking;
   paintName();
   document.querySelectorAll('.side nav button').forEach((b) => b.toggleAttribute('aria-current', b.dataset.view === view));
   $('#closed').hidden = active;
   renderTitle();
-  ({ home: renderHome, orders: renderOrders, menu: renderMenu, look: renderLook })[view]();
+  ({ home: renderHome, orders: renderOrders, book: renderBook, menu: renderMenu, look: renderLook })[view]();
   if (detail) paintDetail();
 }
 
@@ -142,6 +146,62 @@ function renderOrders() {
 <div class="board">${STEPS.map((s) => { const list = by(s.status); return `<section class="col${phase === s.status ? ' shown' : ''}"><h2>${moon(s.status, 24)}${s.title}<b>${list.length}</b></h2>${list.map((o) => orderCard(o, s)).join('') || `<p class="none">${s.status === 'new' ? 'Новых заказов нет. Когда гость закажет, заказ появится здесь сам.' : 'Пусто'}</p>`}</section>`; }).join('')}</div>
 ${done.length ? `<details class="served"${opened ? ' open' : ''}><summary>Отданы за сутки: ${served.length}, на ${sum(served.reduce((s, o) => s + o.total, 0))}${done.length > served.length ? `. Отменены: ${done.length - served.length}` : ''}</summary><table><tbody>${done.map((o) => `<tr><td><button type="button" class="link" data-act="detail" data-id="${esc(o.id)}">Стол ${o.table}, № ${o.number}</button></td><td>${o.status === 'cancelled' ? 'Отменён' : `${sum(o.total)}${o.paid ? '' : `<br><button type="button" class="link danger" data-act="paid" data-id="${esc(o.id)}">Не оплачен</button>`}`}</td><td>${o.items.map((i) => `${i.qty} × ${esc(i.name)}`).join(', ')}</td><td><button type="button" class="link" data-act="step" data-id="${esc(o.id)}" data-to="${o.status === 'cancelled' ? 'new' : 'ready'}">Вернуть</button></td></tr>`).join('')}</tbody></table></details>` : ''}`;
   fresh.clear();
+}
+
+// ---------- записи на столик ----------
+
+const people = (n) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'гость' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'гостя' : 'гостей'}`;
+const isoDay = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const bigFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const dayTitle = (date) => ({ [isoDay(-1)]: 'Вчера', [isoDay(0)]: 'Сегодня', [isoDay(1)]: 'Завтра' })[date] ?? bigFirst(new Date(`${date}T12:00`).toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' }));
+const VISITS = {
+  new: { text: 'Ждёт ответа', buttons: [['confirmed', 'Подтвердить', 'btn'], ['cancelled', 'Отменить', 'link danger']] },
+  confirmed: { text: 'Подтверждена', buttons: [['came', 'Пришли', 'btn ghost'], ['cancelled', 'Отменить', 'link danger']] },
+  came: { text: 'Гости пришли', buttons: [['confirmed', 'Вернуть', 'link']] },
+  cancelled: { text: 'Отменена', buttons: [['new', 'Вернуть', 'link']] },
+};
+const visit = (b) => `<article class="visit ${b.status}"><time>${b.time}</time><div><h3>${esc(b.name)}</h3><p>${people(b.guests)}, стол ${b.table}</p><p><a href="tel:${esc(b.phone.replace(/[^+\d]/g, ''))}">${esc(b.phone)}</a></p></div>
+<div class="visit-acts"><span>${b.status === 'cancelled' && b.byGuest ? 'Отменил гость' : VISITS[b.status].text}</span>${VISITS[b.status].buttons.map(([to, name, cls]) => `<button type="button" class="${cls}" data-act="visit" data-id="${esc(b.id)}" data-to="${to}">${name}</button>`).join('')}</div></article>`;
+
+function renderBook() {
+  const list = [...bookings.values()].sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
+  const dates = [...new Set([isoDay(0), ...list.map((b) => b.date)])].sort();
+  $('#page').innerHTML = `<div class="visits">${dates.map((date) => {
+    const day = list.filter((b) => b.date === date);
+    const live = day.filter((b) => b.status !== 'cancelled');
+    return `<section><h2>${dayTitle(date)}<span>${live.length ? `${live.length} ${live.length === 1 ? 'запись' : live.length < 5 ? 'записи' : 'записей'}, ${people(live.reduce((s, b) => s + b.guests, 0))}` : 'записей нет'}</span></h2>${day.map(visit).join('')}</section>`;
+  }).join('')}<p class="hint">Телефоны видны только здесь. Записи старше 60 дней удаляются сами.</p></div>`;
+}
+
+async function loadBookings() {
+  const known = bookings;
+  bookings = new Map((await api('GET', 'api/admin/bookings')).bookings.map((b) => [b.id, b]));
+  if (known.size) for (const b of bookings.values()) if (b.status === 'new' && !known.has(b.id)) chime();
+}
+
+/** Новая запись или отмена пришла, пока админка открыта. */
+function bookingChanged(b) {
+  const known = bookings.get(b.id);
+  if (known && JSON.stringify(known) === JSON.stringify(b)) return;
+  bookings.set(b.id, b);
+  const day = dayTitle(b.date).toLowerCase();
+  if (!known) chime();
+  if (!known || (b.byGuest && known.status !== 'cancelled')) toast(`${known ? 'Гость отменил запись' : 'Новая запись'}: ${day}, ${b.time}`, view === 'book' ? undefined : { label: 'Открыть', run: () => { view = 'book'; render(); } });
+  if (view === 'book') repaint(render); else renderTitle();
+}
+
+async function setVisit(button) {
+  const { id, to } = button.dataset;
+  if (to === 'cancelled' && !button.dataset.sure) { // столик сразу смогут занять другие, поэтому спрашиваем второй раз
+    button.dataset.sure = '1';
+    button.textContent = 'Точно отменить?';
+    return;
+  }
+  button.disabled = true;
+  try {
+    bookings.set(id, await api('POST', `api/admin/booking/${id}`, { status: to }));
+    render();
+  } catch (e) { button.disabled = false; fail(e); }
 }
 
 // ---------- подробности заказа ----------
@@ -231,6 +291,8 @@ async function loadOrders() {
   places = data.places ?? null;
   open = data.open === true;
   look = data.look;
+  booking = data.booking === true;
+  if (booking) await loadBookings();
   const known = orders;
   orders = new Map(data.orders.map((o) => [o.id, o]));
   // Заказы, пришедшие, пока не было связи, тоже подсвечиваем.
@@ -246,9 +308,10 @@ function listen() {
   stream?.close();
   clearTimeout(retry);
   stream = new EventSource('api/admin/events');
-  stream.onopen = () => { setOffline(false); loadOrders().then(() => view === 'orders' && render()).catch(fail); };
+  stream.onopen = () => { setOffline(false); loadOrders().then(() => ['orders', 'book'].includes(view) && render()).catch(fail); };
   stream.onmessage = (e) => {
     const order = JSON.parse(e.data);
+    if (order.booking) return bookingChanged(order.booking);
     const known = orders.get(order.id);
     if (known && JSON.stringify(known) === JSON.stringify(order)) return;
     orders.set(order.id, order);
@@ -270,6 +333,8 @@ function listen() {
 function renderTitle() {
   const waiting = [...orders.values()].filter((o) => o.status === 'new').length;
   for (const el of document.querySelectorAll('.waiting')) { el.hidden = !waiting; el.textContent = waiting; }
+  const asked = booking ? [...bookings.values()].filter((b) => b.status === 'new').length : 0;
+  for (const el of document.querySelectorAll('.waiting-book')) { el.hidden = !asked; el.textContent = asked; }
   if ($('.new-orders')) $('.new-orders').hidden = !waiting || view === 'orders';
   if ($('#view-name')) { $('#view-name').textContent = VIEWS[view]; $('#phone-name').textContent = restaurant; }
   document.title = `${waiting ? `(${waiting}) ` : ''}${VIEWS[view]}`;
@@ -370,6 +435,7 @@ function openEditor(d) {
 <datalist id="cats">${menu.categories.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
 <div class="pair"><label class="f">Цена, сум<input name="price" type="number" inputmode="numeric" min="100" value="${d?.price ?? ''}"></label><label class="f">Скидка, %<input name="discount" type="number" inputmode="numeric" min="0" max="90" value="${d?.discount ?? 0}"></label></div>
 <label class="f">Метка на фото<select name="badge">${Object.entries(BADGES).map(([id, name]) => `<option value="${id}"${id === (d?.badge ?? '') ? ' selected' : ''}>${name}</option>`).join('')}</select></label>
+${STYLES[look.style]?.full ? `<label class="switch"><input type="checkbox" name="full"${d?.full ? ' checked' : ''}><span>Фото на весь экран, без круглой тарелки</span></label>` : ''}
 <label class="f">Описание<textarea name="description" maxlength="600">${esc(d?.description)}</textarea></label>
 <label class="f">Состав, через запятую<input name="ingredients" value="${esc(d?.ingredients.join(', '))}"></label>
 <details class="tr"><summary>Перевод на узбекский и английский</summary><p>Пустое поле гость увидит по-русски.</p>${Object.entries(LANGS).map(([lang, title]) => { const tr = d?.tr?.[lang]; return `<fieldset><legend>${title}</legend>
@@ -398,7 +464,7 @@ async function pickPhoto(input) {
   const file = input.files[0];
   if (!file) return;
   try {
-    photoFile = await shrink(file);
+    photoFile = await shrink(file, input.form.elements.full?.checked ? { width: 1200, height: 1600, type: 'image/jpeg', whole: true } : {});
     URL.revokeObjectURL(photoUrl);
     photoUrl = URL.createObjectURL(photoFile);
     $('#preview').src = photoUrl;
@@ -419,7 +485,7 @@ async function saveDish(form) {
   const perLang = (read) => Object.fromEntries(Object.keys(LANGS).map((lang) => [lang, read(lang)]));
   const body = {
     ...Object.fromEntries(['name', 'category', 'weight', 'description', 'badge'].map((k) => [k, f.get(k)])),
-    price: Number(f.get('price')), discount: Number(f.get('discount')), available: f.has('available'),
+    price: Number(f.get('price')), discount: Number(f.get('discount')), available: f.has('available'), full: form.elements.full ? f.has('full') : !!findDish(form.dataset.id)?.full,
     ingredients: words('ingredients'),
     tr: perLang((lang) => ({ name: f.get(`name.${lang}`), description: f.get(`description.${lang}`), ingredients: words(`ingredients.${lang}`) })),
     categoryName: perLang((lang) => f.get(`category.${lang}`)),
@@ -468,12 +534,17 @@ function renderLook() {
     return;
   }
   const own = !Object.hasOwn(COLORS, settings.color);
+  const hours = (value, name) => `<select data-setting="${name}">${Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`).map((x) => `<option${x === value ? ' selected' : ''}>${x}</option>`).join('')}</select>`;
   $('#page').innerHTML = `<div class="looks"><section><h2>Название и описание</h2>
 <label class="f">Название ресторана<input data-setting="restaurantName" maxlength="60" value="${esc(settings.restaurantName)}"></label>
 <label class="f">Описание, его видно в превью ссылки<textarea data-setting="description" maxlength="200" placeholder="Например: домашняя кухня, завтраки весь день">${esc(settings.description)}</textarea></label></section>
-<section><h2>Цвет и рисунок</h2><div class="colors" role="group" aria-label="Цвет">${Object.entries(COLORS).map(([color, name]) => `<button type="button" data-act="color" data-color="${color}" style="background:${color}" aria-label="${name}" title="${name}" aria-pressed="${color === settings.color}"></button>`).join('')}<label class="own"><input type="color" data-setting="color" value="${settings.color}">${own ? 'Свой цвет выбран' : 'Свой цвет'}</label></div>
+<section class="wide"><h2>Стиль меню</h2><div class="styles" role="group" aria-label="Стиль меню">${Object.entries(STYLES).map(([id, s]) => { const v = s.vars ?? { '--paper': '#f7f6f4', '--ink': '#262933', '--main': readable(settings.color), '--red': readable(settings.color) }; return `<button type="button" data-act="style" data-style-id="${id}" aria-pressed="${id === settings.style}"><span class="sample" style="background:${v['--paper']};color:${v['--ink']}"><b>${s.name[0]}</b><i style="background:${v['--main']}"></i><i style="background:${id === 'bazaar' ? '#ffcb52' : v['--red']}"></i></span><strong>${s.name}</strong><small>${s.about}</small></button>`; }).join('')}</div></section>
+${settings.style ? '' : `<section><h2>Цвет и рисунок</h2><div class="colors" role="group" aria-label="Цвет">${Object.entries(COLORS).map(([color, name]) => `<button type="button" data-act="color" data-color="${color}" style="background:${color}" aria-label="${name}" title="${name}" aria-pressed="${color === settings.color}"></button>`).join('')}<label class="own"><input type="color" data-setting="color" value="${settings.color}">${own ? 'Свой цвет выбран' : 'Свой цвет'}</label></div>
 ${readable(settings.color) === settings.color ? '' : '<p class="hint">Цвет светлый, поэтому в меню он чуть темнее: так читаются надписи.</p>'}
-<label class="f">Рисунок на фоне<select data-setting="ornament">${Object.entries(ORNAMENTS).map(([id, name]) => `<option value="${id}"${id === settings.ornament ? ' selected' : ''}>${name}</option>`).join('')}</select></label></section>
+<label class="f">Рисунок на фоне<select data-setting="ornament">${Object.entries(ORNAMENTS).map(([id, name]) => `<option value="${id}"${id === settings.ornament ? ' selected' : ''}>${name}</option>`).join('')}</select></label></section>`}
+<section><h2>Запись на столик</h2><label class="switch"><input type="checkbox" data-switch="booking"${settings.booking ? ' checked' : ''}><span>${settings.booking ? 'Гости могут записаться из меню' : 'Выключена'}</span></label>
+${settings.booking ? `<div class="pair"><label class="f">Первая запись${hours(settings.openFrom, 'openFrom')}</label><label class="f">Последняя${hours(settings.openTo, 'openTo')}</label></div>
+<label class="f">Сколько мест за каждым столом, по порядку от окна к входу<input data-setting="hall" inputmode="numeric" value="${settings.hall.join(', ')}"></label><p class="hint">Столов: ${settings.hall.length}. Стол держим за гостем два часа.${settings.style === 'bazaar' ? ' По этому списку рисуется план зала.' : ''}</p>` : '<p class="hint">В меню появится кнопка «Записаться», а здесь раздел «Записи».</p>'}</section>
 ${Object.entries(IMAGES).map(([kind, { title, hint }]) => `<section><h2>${title}</h2><div class="photo ${kind}">${settings[kind] ? `<img src="${esc(settings[kind])}" alt="">` : ''}<label>${settings[kind] ? 'Заменить' : 'Загрузить'}<input type="file" data-image="${kind}" accept="image/jpeg,image/png,image/webp"></label>${settings[kind] ? `<button type="button" class="link danger" data-act="drop-image" data-kind="${kind}">Убрать</button>` : ''}</div><p class="hint">${hint}</p></section>`).join('')}
 ${places ? '' : `<section><h2>Пароль</h2><form id="password-form"><label class="f">Текущий пароль<input name="current" type="password" autocomplete="current-password" required></label><label class="f">Новый пароль, от 8 знаков<input name="next" type="password" minlength="8" maxlength="100" autocomplete="new-password" required></label><button class="btn ghost">Сменить пароль</button></form></section>`}
 <section><h2>Как видит гость</h2><p class="hint">Меню откроется в новой вкладке.</p><a class="btn ghost" href="./" target="_blank">Открыть меню</a></section></div>`;
@@ -485,6 +556,7 @@ async function changeLook(request, message) {
     restaurant = settings.restaurantName;
     applyLook(settings);
     look = settings;
+    if (booking !== settings.booking) { booking = settings.booking; if (booking) await loadBookings(); $('.side [data-view="book"]').hidden = !booking; }
     $('#mark').src = iconUrl(restaurant, look);
     paintName();
     toast(message);
@@ -520,6 +592,8 @@ const actions = {
   detail: (b) => openDetail(b.dataset.id),
   paid: (b) => setPaid(b.dataset.id, true),
   color: (b) => saveSetting({ color: b.dataset.color }),
+  style: (b) => saveSetting({ style: b.dataset.styleId }),
+  visit: setVisit,
   'drop-image': (b) => changeLook(api('DELETE', `api/admin/images/${b.dataset.kind}`), 'Картинка убрана'),
   sound: toggleSound,
   logout: async () => { try { await api('POST', '../../api/logout', {}); location.href = '../../admin'; } catch (e) { fail(e); } },
@@ -536,6 +610,8 @@ document.addEventListener('change', async (e) => {
   const t = e.target;
   if (t.id === 'place') return void (location.href = `../${t.value}/admin`);
   if (t.id === 'photo') return pickPhoto(t);
+  if (t.name === 'full' && $('#photo').files[0]) return pickPhoto($('#photo')); // то же фото, но обрезаем иначе
+  if (t.dataset.switch) return saveSetting({ [t.dataset.switch]: t.checked });
   if (t.matches('#page textarea, #page input')) t.defaultValue = t.value; // для repaint: это поле уже сохраняется
   if (t.name === 'category') { // у другой категории свой перевод
     for (const lang of Object.keys(LANGS)) t.form.elements[`category.${lang}`].value = menu.categoryNames[t.value.trim()]?.[lang] ?? '';
@@ -551,10 +627,10 @@ document.addEventListener('change', async (e) => {
     return patchDish(d.id, { available: t.checked }, `${d.name}: ${t.checked ? 'снова в наличии' : 'закончилось'}`);
   }
   if (t.dataset.paid) return setPaid(t.dataset.paid, t.checked);
-  if (t.dataset.setting) return saveSetting({ [t.dataset.setting]: t.value });
+  if (t.dataset.setting) return saveSetting({ [t.dataset.setting]: t.dataset.setting === 'hall' ? t.value.split(/[\s,;]+/).filter(Boolean).map(Number) : t.value });
   if (t.dataset.image && t.files[0]) {
     const { title, size } = IMAGES[t.dataset.image];
-    return changeLook(shrink(t.files[0], size).then((file) => api('PUT', `api/admin/images/${t.dataset.image}`, file)), `${title}: сохранено`);
+    return changeLook(shrink(t.files[0], t.dataset.image === 'cover' && STYLES[look.style]?.full ? { width: 1200, height: 1600, type: 'image/jpeg', whole: true } : size).then((file) => api('PUT', `api/admin/images/${t.dataset.image}`, file)), `${title}: сохранено`);
   }
 });
 document.addEventListener('submit', async (e) => {

@@ -5,7 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { HttpError, guestView, adminView } from './lib/store.js';
+import { HttpError, guestView, adminView, guestBooking, adminBooking } from './lib/store.js';
 import { Platform } from './lib/platform.js';
 import { headHtml, lookHtml } from './public/look.js';
 
@@ -48,6 +48,7 @@ export function createApp({ dataDir, backupDir, trustProxy = false, siteUrl = ''
   const logins = limiter(8, 15 * 60 * 1000); // на один логин
   const loginsByIp = limiter(40, 15 * 60 * 1000); // на все логины с одного адреса
   const orderRate = limiter(40, 10 * 60 * 1000); // за одним Wi-Fi может сидеть весь зал
+  const bookRate = limiter(6, 10 * 60 * 1000); // записи на столик
 
   // ---------- вспомогательное ----------
 
@@ -169,6 +170,8 @@ export function createApp({ dataDir, backupDir, trustProxy = false, siteUrl = ''
     push(orders.get(order.id), guestView(order));
   }
 
+  const announceBooking = (slug, booking) => push(streamsOf(slug).admins, { booking: adminBooking(booking) });
+
   // ---------- один ресторан: /r/<ссылка>/api/… ----------
 
   async function restaurantApi(req, res, url, place, parts) {
@@ -190,6 +193,23 @@ export function createApp({ dataDir, backupDir, trustProxy = false, siteUrl = ''
       return send(res, 201, guestView(order));
     }
     if (is('GET', 'orders', '*')) return send(res, 200, guestView(store.getOrder(id)));
+    if (is('GET', 'booking')) { open(); return send(res, 200, store.bookingDays()); }
+    if (is('POST', 'bookings')) {
+      open();
+      const key = `${ipOf(req)} ${slug}`;
+      if (bookRate.full(key)) throw new HttpError(429, 'Слишком много записей подряд. Позвони в ресторан', { code: 'manyBook' });
+      const booking = store.book(await readJson(req));
+      bookRate.add(key);
+      announceBooking(slug, booking);
+      return send(res, 201, guestBooking(booking));
+    }
+    if (is('GET', 'bookings', '*')) return send(res, 200, guestBooking(store.getBooking(id)));
+    if (is('POST', 'bookings', '*', 'cancel')) {
+      await readJson(req);
+      const booking = store.cancelBooking(id);
+      announceBooking(slug, booking);
+      return send(res, 200, guestBooking(booking));
+    }
     // Один поток на все заказы гостя: браузер держит не больше шести соединений с сайтом.
     if (is('GET', 'events')) {
       const ids = [...new Set((url.searchParams.get('ids') ?? '').split(','))].slice(0, 10).filter((x) => store.orders.list.some((o) => o.id === x));
@@ -206,8 +226,14 @@ export function createApp({ dataDir, backupDir, trustProxy = false, siteUrl = ''
     if (parts[0] !== 'admin') throw new HttpError(404, 'Не найдено');
     const who = `r:${slug}`;
     requireAccess(req, who);
-    if (is('GET', 'admin', 'orders')) return send(res, 200, { restaurant: store.config.restaurantName, look: store.look(), active: place.active, orders: store.adminOrders().map(adminView), open: isOpen(req), ...(whoIs(req) === 'owner' ? { places: platform.list().map((r) => ({ slug: r.slug, name: r.name })) } : {}) });
+    if (is('GET', 'admin', 'orders')) return send(res, 200, { restaurant: store.config.restaurantName, look: store.look(), booking: store.booking().booking, active: place.active, orders: store.adminOrders().map(adminView), open: isOpen(req), ...(whoIs(req) === 'owner' ? { places: platform.list().map((r) => ({ slug: r.slug, name: r.name })) } : {}) });
     if (is('GET', 'admin', 'events')) return openStream(req, res, streamsOf(slug).admins);
+    if (is('GET', 'admin', 'bookings')) return send(res, 200, { bookings: store.adminBookings().map(adminBooking) });
+    if (is('POST', 'admin', 'booking', '*')) {
+      const booking = store.setBooking(last, (await readJson(req)).status);
+      announceBooking(slug, booking);
+      return send(res, 200, adminBooking(booking));
+    }
     const edits = { status: (i) => store.setStatus(last, i.status), paid: (i) => store.setPaid(last, i.paid), item: (i) => store.setItem(last, i.dishId, i.ready) };
     if (is('POST', 'admin', '*', '*') && Object.hasOwn(edits, id)) {
       const order = edits[id](await readJson(req));

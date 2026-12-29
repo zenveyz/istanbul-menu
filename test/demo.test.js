@@ -54,8 +54,18 @@ test('демо: дашборд сразу с примерными заказам
   assert.equal(nextNumber, list.length + 1);
 });
 
+test('демо: стиль и запись на столик тоже работают', () => {
+  const call = createBackend(memory(), seed);
+  assert.equal(call('GET', 'api/booking').status, 403);
+  assert.deepEqual([call('PUT', 'api/admin/settings', { style: 'pome', booking: true }).body.style, call('GET', 'api/menu').body.booking], ['pome', true]);
+  const { days } = call('GET', 'api/booking').body;
+  const { body } = call('POST', 'api/bookings', { date: days[1].date, time: '19:00', guests: 2, name: 'Аня', phone: '900000000' });
+  assert.equal(call('GET', 'api/admin/bookings').body.bookings[0].id, body.id);
+  assert.equal(call('POST', `api/bookings/${body.id}/cancel`, {}).body.status, 'cancelled');
+});
+
 test('демо: ссылки не зависят от адреса сайта, и все фото на месте', () => {
-  for (const f of ['index.html', 'admin.html', 'base.css', 'menu.css', 'admin.css', 'menu.js', 'texts.js', 'look.js', 'dash.js', 'admin.js']) {
+  for (const f of ['index.html', 'admin.html', 'base.css', 'menu.css', 'admin.css', 'menu.js', 'skins.js', 'skins.css', 'book.js', 'texts.js', 'look.js', 'dash.js', 'admin.js']) {
     assert.doesNotMatch(fs.readFileSync(path.join(out, f), 'utf8'), /(?:src|href)="\/|url\(\/|'\/img/, f);
   }
   for (const d of createBackend(memory(), seed)('GET', 'api/menu').body.dishes) assert.ok(fs.existsSync(path.join(out, d.photo)), d.photo);

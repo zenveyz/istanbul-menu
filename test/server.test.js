@@ -8,7 +8,9 @@ import path from 'node:path';
 import { createApp } from '../server.js';
 import { finalPrice, BADGES, TRANSLATIONS } from '../lib/store.js';
 import { LANGS, TEXTS } from '../public/texts.js';
-import { palette, readable } from '../public/look.js';
+import { palette, readable, STYLES } from '../public/look.js';
+import { SKINS } from '../public/skins.js';
+import { dayFrom, openDays } from '../lib/booking.js';
 import { qr } from '../public/qr.js';
 import { Platform } from '../lib/platform.js';
 
@@ -457,4 +459,75 @@ test('QR-код совпадает с кодом другой библиотек
   ];
   for (const [text, mask, print] of samples) assert.equal(crypto.createHash('sha256').update(qr(text, mask).map((row) => row.map(Number).join('')).join('\n')).digest('hex'), print, text);
   assert.throws(() => qr('a'.repeat(214)));
+});
+
+test('готовый стиль меняет цвета и шрифт меню, чужой не принимаем', async () => {
+  await panel('POST', 'restaurants', { name: 'Уголь', slug: 'coal' });
+  const save = (body) => call('PUT', '/r/coal/api/admin/settings', body, { cookie: owner });
+  const saved = (await save({ style: 'coal' })).body;
+  assert.deepEqual([saved.style, saved.color], ['coal', STYLES.coal.color]);
+  const page = (await call('GET', '/r/coal/')).body;
+  assert.match(page, /--paper: #0a0908/);
+  assert.match(page, /family=Golos\+Text:wght@400;500;600&amp;family=Tenor\+Sans/);
+  assert.match(page, /href="skins\.css"/);
+  assert.equal((await call('GET', '/r/coal/skins.css')).status, 200);
+  assert.match((await call('GET', '/r/coal/admin')).body, /--paper: (?!#0a0908)/); // админка остаётся светлой
+  assert.equal((await call('GET', '/r/coal/api/menu')).body.look.style, 'coal');
+  assert.doesNotMatch((await call('GET', `${R}/`)).body, /skins\.css/);
+  for (const bad of ['constructor', 'neon', null]) assert.equal((await save({ style: bad })).status, 400, String(bad));
+  assert.equal((await save({ style: '' })).body.style, '');
+  for (const [id, s] of Object.entries(STYLES)) if (id) assert.ok(SKINS[id] && s.vars['--paper'] && s.fonts, id);
+});
+
+test('запись на столик: стол занят два часа, чужие имена не видны', async () => {
+  const book = (over) => call('POST', `${R}/api/bookings`, { date: dayFrom(1), time: '19:00', guests: 2, name: 'Аня', phone: '+998 90 000 00 00', ...over });
+  assert.equal((await call('GET', `${R}/api/booking`)).status, 403);
+  assert.equal((await book()).status, 403);
+  assert.equal((await call('GET', `${R}/api/menu`)).body.booking, false);
+  const on = await admin('PUT', `${R}/api/admin/settings`, { booking: true, openFrom: '18:00', openTo: '21:00', hall: [2, 4] });
+  assert.deepEqual([on.body.booking, on.body.hall], [true, [2, 4]]);
+
+  const first = await book();
+  assert.equal(first.status, 201);
+  assert.deepEqual([first.body.table, first.body.status, first.body.phone], [1, 'new', undefined]);
+  const free = (await call('GET', `${R}/api/booking`)).body;
+  const busy = (time) => free.days.find((d) => d.date === dayFrom(1)).times.find((t) => t.time === time).busy;
+  assert.deepEqual([busy('18:00'), busy('20:30'), busy('21:00')], [[1], [1], []]);
+  assert.doesNotMatch(JSON.stringify(free), /Аня|998/);
+
+  assert.equal((await book({ time: '20:00' })).body.table, 2); // маленький стол занят, пересаживаем за большой
+  const full = await book({ time: '19:30' });
+  assert.deepEqual([full.status, full.body.code], [409, 'taken']);
+  assert.equal((await book({ table: 1, time: '21:00', guests: 3 })).body.code, 'taken'); // за двухместный втроём не сесть
+
+  const list = (await admin('GET', `${R}/api/admin/bookings`)).body.bookings;
+  assert.deepEqual(list.map((b) => [b.time, b.name, b.phone]), [['19:00', 'Аня', '+998 90 000 00 00'], ['20:00', 'Аня', '+998 90 000 00 00']]);
+  assert.equal((await call('GET', `${R}/api/admin/bookings`)).status, 401);
+  assert.equal((await admin('POST', `${R}/api/admin/booking/${first.body.id}`, { status: 'confirmed' })).body.status, 'confirmed');
+  assert.equal((await call('GET', `${R}/api/bookings/${first.body.id}`)).body.status, 'confirmed');
+  assert.equal((await call('POST', `${R}/api/bookings/${first.body.id}/cancel`, {})).body.status, 'cancelled');
+  assert.equal((await book({ time: '19:30' })).body.table, 1);
+  // Стол уже у других гостей, отменённую запись на него не вернуть.
+  assert.equal((await admin('POST', `${R}/api/admin/booking/${first.body.id}`, { status: 'new' })).status, 409);
+  assert.equal((await admin('POST', `${R}/api/admin/booking/${first.body.id}`, { status: 'gone' })).status, 400);
+});
+
+test('кривые записи и настройки отклоняются, шлют записи не без конца', async () => {
+  await panel('POST', 'restaurants', { name: 'Зал', slug: 'zal' });
+  const save = (body) => call('PUT', '/r/zal/api/admin/settings', body, { cookie: owner });
+  await save({ booking: true, openFrom: '12:00', openTo: '22:00', hall: Array(12).fill(4) });
+  const book = (over) => call('POST', '/r/zal/api/bookings', { date: dayFrom(2), time: '19:00', guests: 2, name: 'Аня', phone: '900000000', ...over });
+  for (const bad of [{ guests: 0 }, { guests: 9 }, { guests: '2' }, { name: '' }, { phone: '123' }, { phone: 'позвони мне' }, { date: dayFrom(-1) }, { date: dayFrom(40) }, { date: 'завтра' }, { time: '19:10' }, { time: '23:00' }, { table: 0 }, { table: 99 }, { table: '1' }]) assert.ok([400, 409].includes((await book(bad)).status), JSON.stringify(bad));
+  for (const bad of [{ hall: [] }, { hall: [0] }, { hall: '2, 4' }, { hall: [2.5] }, { openFrom: '12:10' }, { openFrom: '23:00' }, { openTo: '11:00' }]) assert.equal((await save(bad)).status, 400, JSON.stringify(bad));
+  const codes = [];
+  for (let i = 0; i < 7; i++) codes.push((await book()).status);
+  assert.deepEqual(codes, [201, 201, 201, 201, 201, 201, 429]);
+});
+
+test('прошедшее время на сегодня не предлагаем', () => {
+  const hours = { openFrom: '18:00', openTo: '20:00' };
+  const at = (h, m) => openDays([], hours, new Date(2026, 5, 10, h, m));
+  assert.deepEqual(at(18, 20)[0], { date: '2026-06-10', times: ['18:30', '19:00', '19:30', '20:00'].map((time) => ({ time, busy: [] })) });
+  assert.equal(at(20, 0)[0].date, '2026-06-11');
+  assert.equal(at(9, 0).length, 14);
 });

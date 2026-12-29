@@ -12,7 +12,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 export function build(out) {
   fs.cpSync(path.join(ROOT, 'public'), out, { recursive: true, filter: (from) => !SERVER_ONLY.includes(path.basename(from)) });
   // public/look.js ещё раз: store.js подключает его по такому пути, как в проекте.
-  for (const file of ['lib/store.js', 'public/look.js', 'seed/menu.json', 'demo/backend.js', 'demo/sample.js', 'demo/demo.js']) fs.cpSync(path.join(ROOT, file), path.join(out, file));
+  for (const file of ['lib/store.js', 'lib/booking.js', 'public/look.js', 'seed/menu.json', 'demo/backend.js', 'demo/sample.js', 'demo/demo.js']) fs.cpSync(path.join(ROOT, file), path.join(out, file));
   const place = { restaurant: 'Ваш ресторан', look: { color: DEFAULT_COLOR, logo: '', cover: '', ...SETTINGS } };
   const heads = { 'index.html': ['<!--head-->', headHtml({ ...place, site: SITE, title: 'Меню турецкого ресторана' })], 'admin.html': ['<!--look-->', lookHtml(place)] };
   for (const [page, [mark, head]] of Object.entries(heads)) {

@@ -59,7 +59,7 @@ const NOTES = {
 function paintNote() {
   if (isAdmin) return void (note.innerHTML = 'Демо. Здесь видны только заказы, сделанные в этом же браузере. <a href="index.html?table=7" target="_blank">Открыть меню</a>');
   const [text, link] = NOTES[document.documentElement.lang] ?? NOTES.ru;
-  note.innerHTML = `${text} <a href="admin.html" target="_blank">${link}</a>`;
+  note.innerHTML = `${text} <a href="admin.html" target="_blank" style="color: inherit">${link}</a>`;
 }
 paintNote();
 new MutationObserver(paintNote).observe(document.documentElement, { attributeFilter: ['lang'] }); // гость сменил язык

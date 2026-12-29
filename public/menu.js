@@ -1,6 +1,8 @@
 import { $, esc, num, sum as money, icon, moon, tulip, api, toast, hideToast } from './ui.js';
 import { LANGS, TEXTS } from './texts.js';
-import { applyLook } from './look.js';
+import { applyLook, guestVars, styleSheets } from './look.js';
+import { SKINS, bookButton } from './skins.js';
+import { createBook } from './book.js';
 
 // Все рестораны живут на одном сайте, поэтому корзина и заказы лежат в браузере под адресом своего меню.
 const HOME = new URL('.', location.href).pathname; // например /r/istanbul/
@@ -55,6 +57,32 @@ function say(e, name) {
   return typeof text === 'function' ? text(name) : text;
 }
 
+// ---------- стиль ресторана ----------
+
+const skin = () => SKINS[menu?.look.style]; // у классики его нет
+const langButtons = () => `<div class="langs" role="group" aria-label="${t.language}">${Object.entries(LANGS).map(([id, name]) => `<button type="button" data-act="lang" data-lang="${id}" lang="${id}" aria-label="${name}" aria-pressed="${id === lang}">${id}</button>`).join('')}</div>`;
+/** Всё, что нужно стилям и записи на столик. */
+const page = {
+  get t() { return t; }, get lang() { return lang; }, get menu() { return menu; }, get table() { return table; }, get tab() { return tab; }, get mine() { return booking.mine; },
+  sum, price, badge, nameOf, aboutOf, madeOf, portion, store, say, toast, langs: langButtons, tabs: () => tabList(), qty: (id) => cart[id] ?? 0,
+  openSheet: (el) => openSheet(el), changed: () => renderHead(),
+};
+const booking = createBook(page);
+
+/** У готовых стилей вкладки и кнопка заказа стоят внизу, под большим пальцем. */
+function dress() {
+  const { style } = menu.look;
+  applyLook(menu.look, guestVars(menu.look));
+  if (!skin() || document.documentElement.dataset.style === style) return;
+  // Обычно стили уже подключил сервер. В демо страница готовится заранее, поэтому добавляем здесь.
+  for (const href of styleSheets(menu.look)) if (![...document.querySelectorAll('link')].some((l) => l.getAttribute('href') === href)) document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href }));
+  document.documentElement.dataset.style = style;
+  $('meta[name="theme-color"]').content = getComputedStyle(document.documentElement).getPropertyValue('--paper').trim();
+  const dock = Object.assign(document.createElement('div'), { className: 'dock' });
+  $('#list').after(dock);
+  dock.append($('#tabs'), $('#bar'));
+}
+
 // ---------- язык ----------
 
 function paintLang() {
@@ -76,7 +104,7 @@ function setLang(button) {
 
 async function loadMenu() {
   menu = await api('GET', 'api/menu');
-  applyLook(menu.look);
+  dress();
   if (!Object.hasOwn(menu.methods, method)) method = Object.keys(menu.methods)[0];
   for (const id of Object.keys(cart)) if (!dish(id)?.available) delete cart[id];
   store.set('cart', cart);
@@ -99,8 +127,9 @@ function counter(d) {
 }
 
 function renderHead() {
-  $('#head').innerHTML = `<div class="brand">${menu.look.logo ? `<img class="logo" src="${esc(menu.look.logo)}" alt="">` : ''}<div><h1>${esc(menu.restaurant)}</h1>${table.number ? `<p>${t.table(table.number)}</p>` : ''}</div></div>
-<div class="langs" role="group" aria-label="${t.language}">${Object.entries(LANGS).map(([id, name]) => `<button type="button" data-act="lang" data-lang="${id}" lang="${id}" aria-label="${name}" aria-pressed="${id === lang}">${id}</button>`).join('')}</div>`;
+  if (skin()) return void ($('#head').innerHTML = skin().head(page));
+  $('#head').innerHTML = `<div class="brand">${menu.look.logo ? `<img class="logo" src="${esc(menu.look.logo)}" alt="">` : ''}<div><h1>${esc(menu.restaurant)}</h1>${table.number ? `<p>${t.table(table.number)}</p>` : ''}${bookButton(page)}</div></div>
+${langButtons()}`;
 }
 
 /** Вкладки: «Все», «Скидки» (если они есть) и каждая категория отдельно. */
@@ -118,6 +147,7 @@ const row = (d) => `<article class="row${d.available ? '' : ' gone'}">
 <button type="button" class="row-open" data-act="open" data-id="${esc(d.id)}"><span class="pic">${photo(d)}${badge(d)}</span><span class="row-text"><span class="row-name">${esc(nameOf(d))}</span><span class="row-desc">${esc(aboutOf(d))}</span>${price(d)}</span></button>${counter(d)}</article>`;
 
 function renderList() {
+  if (skin() && menu.dishes.length) return skin().list(page);
   const tabs = tabList();
   $('#tabs').hidden = !menu.dishes.length;
   if (!tabs.some((t) => t.id === tab)) tab = 'all'; // категорию или скидки могли убрать в админке
@@ -133,7 +163,8 @@ function renderDishes(tabs) {
 function openTab(button) {
   tab = button.dataset.tab;
   for (const b of $('#tabs').children) b.setAttribute('aria-pressed', b === button);
-  renderDishes(tabList());
+  if (skin()) skin().list(page); else renderDishes(tabList());
+  button = $(`#tabs [data-tab="${CSS.escape(tab)}"]`);
   $('#list').classList.add('swap');
   $('#tabs').scrollTo({ left: button.offsetLeft - ($('#tabs').clientWidth - button.offsetWidth) / 2, behavior: 'smooth' });
   scrollTo(0, Math.min(scrollY, $('#head').offsetHeight)); // новая категория всегда с начала
@@ -151,6 +182,8 @@ function setQty(id, qty) {
     el.replaceWith(next);
     if (refocus) (next.querySelector(`[data-act="${refocus}"]`) ?? next.querySelector('button')).focus();
   });
+  if (skin()) skin().changed(page, id);
+  if (skin()?.buy && $('#dish').open) renderBuy(dish($('#buy').dataset.id));
   renderBar();
 }
 
@@ -160,7 +193,7 @@ function renderBar() {
   const n = cartCount();
   const open = openOrders();
   $('#bar').innerHTML = `${open.length ? `<div class="tracks">${open.map((o) => `<button type="button" class="track" data-act="track" data-id="${esc(o.id)}">${moon(o.status, 24)}<span>${open.length > 1 ? `№ ${o.number}` : t.order(o.number)}: ${stepName(o.status)}</span></button>`).join('')}</div>` : ''}
-${n ? `<button type="button" class="btn" data-act="cart"><span class="bag">${icon('basket')}${t.basketBar(n)}</span><span>${sum(cartTotal())}</span></button>` : ''}`;
+${n ? `<button type="button" class="btn" data-act="cart"><span class="bag">${icon('basket')}${t.basketBar(n)}</span><span>${sum(cartTotal())}</span></button>` : ''}`.trim();
 }
 
 // ---------- окна ----------
@@ -207,7 +240,7 @@ document.querySelectorAll('dialog').forEach((el) => {
 function openDish(id) {
   const d = dish(id);
   dishQty = 1;
-  $('#dish').innerHTML = `<div class="sky"><button type="button" class="round" data-act="close" aria-label="${t.close}">${icon('close')}</button>
+  $('#dish').innerHTML = skin()?.dish ? skin().dish(page, d) : `<div class="sky"><button type="button" class="round" data-act="close" aria-label="${t.close}">${icon('close')}</button>
 ${d.discount ? `<span class="off">−${d.discount}%</span>` : ''}<img class="moonlike" src="${esc(d.photo || 'img/plate.svg')}" alt=""><div class="skyline"></div></div>
 <div class="scroll"><div class="dish-head"><div><h2 id="dish-name">${esc(nameOf(d))}</h2>${d.weight || d.badge ? `<p>${esc(portion(d))}${badge(d)}</p>` : ''}</div>${tulip('grow')}</div>
 <p class="about">${esc(aboutOf(d))}</p>${d.ingredients.length ? `<p class="made">${t.made}: ${esc(madeOf(d).join(', ').toLowerCase())}</p>` : ''}</div>
@@ -219,7 +252,7 @@ ${d.discount ? `<span class="off">−${d.discount}%</span>` : ''}<img class="moo
 function renderBuy(d) {
   const box = $('#buy');
   const focused = box.contains(document.activeElement) ? document.activeElement.dataset.act : null;
-  box.innerHTML = d.available
+  box.innerHTML = skin()?.buy ? skin().buy(page, d) : d.available
     ? `<div class="buy">${price(d)}<div class="qty"><button type="button" data-act="dish-less" aria-label="${t.fewer}">${icon('minus')}</button><b aria-live="polite">${dishQty}</b><button type="button" data-act="dish-more" aria-label="${t.more}">${icon('plus')}</button></div></div>
 <button type="button" class="btn split" data-act="dish-add" data-id="${esc(d.id)}"><span>${t.toOrder}</span><span>${sum(d.finalPrice * dishQty)}</span></button>`
     : `<button type="button" class="btn" disabled>${t.goneToday}</button>`;
@@ -408,6 +441,9 @@ function paintStatus() {
 // ---------- события ----------
 
 const actions = {
+  ...booking.actions,
+  'show-dish': (b) => skin().show(page, b.dataset.id),
+  'next-dish': (b) => { const i = menu.dishes.findIndex((d) => d.id === b.dataset.id); openDish(menu.dishes[(i + 1) % menu.dishes.length].id); $('#dish .next-dish').focus(); },
   open: (b) => openDish(b.dataset.id),
   close: (b) => closeSheet(b.closest('dialog')),
   back: () => history.back(),
@@ -431,6 +467,18 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
   if (b && !b.disabled) actions[b.dataset.act](b);
 });
+// «Гранат»: блюда листаются пальцем и стрелками.
+let from = null;
+$('#list').addEventListener('touchstart', (e) => { from = e.target.closest('.stage') ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
+$('#list').addEventListener('touchend', (e) => {
+  if (!from || !skin()?.turn) return;
+  const [dx, dy] = [e.changedTouches[0].clientX - from[0], e.changedTouches[0].clientY - from[1]];
+  if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.5) skin().turn(page, dx < 0 ? 1 : -1);
+}, { passive: true });
+document.addEventListener('keydown', (e) => {
+  const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (step && skin()?.turn && !document.querySelector('dialog[open]')) skin().turn(page, step);
+});
 document.addEventListener('input', (e) => {
   if (e.target.name === 'method') { method = e.target.value; $('[data-act="checkout"]').textContent = sendLabel(); }
   if (e.target.id === 'comment') { comment = e.target.value; store.set('comment', comment); }
@@ -446,6 +494,7 @@ async function start() {
     $('#list').innerHTML = `<div class="note"><p>${esc(say(e))}</p><button type="button" class="btn" data-act="reload">${t.retry}</button></div>`;
     return;
   }
+  booking.restore();
   // Возвращаем заказы, за которыми гость следил до перезагрузки страницы.
   const ids = store.get('orders', []).filter((id) => !tracked.has(id));
   const found = await Promise.all(ids.map((id) => api('GET', `api/orders/${id}`).catch(() => null)));
