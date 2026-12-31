@@ -56,7 +56,14 @@ const NOTES = {
   uz: ['Demo. Pul yechilmaydi, buyurtma restoranga bormaydi.', 'Admin sahifasini ochish'],
   en: ['Demo. No money is charged and the order does not reach a restaurant.', 'Open the admin page'],
 };
+// Ссылка на общую площадь стоит только в демо: у настоящего ресторана её не будет.
+const SQUARE = { ru: 'На площадь Siena', uz: 'Siena maydoniga', en: 'Back to Siena' };
+const back = Object.assign(document.createElement('a'), { href: 'https://siena.uz/' });
+back.style.cssText = 'display: inline-flex; align-items: center; gap: 4px; min-height: 44px; margin: env(safe-area-inset-top) 0 -14px max(18px, calc(50% - 502px)); padding-right: 12px; font-size: 15px; font-weight: 500; color: var(--mute)';
+back.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg><span></span>';
+if (!isAdmin) document.querySelector('#head').before(back);
 function paintNote() {
+  back.lastChild.textContent = SQUARE[document.documentElement.lang] ?? SQUARE.ru;
   if (isAdmin) return void (note.innerHTML = 'Демо. Здесь видны только заказы, сделанные в этом же браузере. <a href="index.html?table=7" target="_blank">Открыть меню</a>');
   const [text, link] = NOTES[document.documentElement.lang] ?? NOTES.ru;
   note.innerHTML = `${text} <a href="admin.html" target="_blank" style="color: inherit">${link}</a>`;
